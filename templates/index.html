@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="en" dir="ltr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Crypto Lab</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/crypto-js/4.1.1/crypto-js.min.js"></script>
+<style>
+:root{color-scheme:light;--bg:#eef3f1;--card:#fff;--ink:#14302b;--line:#bccfc9;--accent:#0b6e5f;--on:#fff}
+@media(prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#0f1d1a;--card:#172a26;--ink:#e4f0ec;--line:#35524b;--accent:#5fd0b8;--on:#0f1d1a}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.7 Tahoma,Arial,sans-serif}
+main{max-width:760px;margin:auto;padding:20px}
+h1{margin:0;font-size:2rem}
+.tape{font:14px monospace;color:var(--accent);overflow:hidden;white-space:nowrap;letter-spacing:6px}
+nav{display:flex;flex-wrap:wrap;gap:6px;margin:16px 0}
+button{font:inherit;padding:6px 14px;border:1px solid var(--accent);border-radius:6px;background:var(--card);color:var(--ink);cursor:pointer}
+button.on{background:var(--accent);color:var(--on)}
+section{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:18px}
+label{display:block;margin-top:10px}
+input,textarea{width:100%;padding:8px;font:15px monospace;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:6px}
+.row{display:flex;gap:8px;margin:14px 0}
+pre{background:var(--bg);padding:10px;border-radius:6px;white-space:pre-wrap;word-break:break-all;max-height:340px;overflow:auto}
+</style>
+</head>
+<body>
+<main>
+<h1>Crypto Lab</h1>
+<div class="tape">ABCDEFGHIJKLMNOPQRSTUVWXYZ<br>DEFGHIJKLMNOPQRSTUVWXYZABC</div>
+<nav id="nav"></nav>
+<section>
+<h2 id="name"></h2>
+<p id="info"></p>
+<div id="fields"></div>
+<div class="row"><button id="enc"></button><button id="dec">Decrypt</button></div>
+<label>Result<textarea id="out" rows="3" readonly></textarea></label>
+<button id="use">Use result as input</button>
+<h3>Steps</h3>
+<pre id="steps"></pre>
+</section>
+</main>
+<script>
+const A='ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+const mod=(a,m=26)=>((a%m)+m)%m;
+const need=(c,m)=>{if(!c)throw Error(m)};
+const letters=s=>s.toUpperCase().replace(/[^A-Z]/g,'');
+
+function caesar(t,f,d){
+  need(/^-?\d+$/.test(f.key.trim()),'Key must be an integer');
+  const k=Number(f.key),log=[];
+  const out=t.replace(/[a-z]/gi,c=>{
+    const base=c<='Z'?65:97,x=c.charCodeAt(0)-base,y=mod(x+(d?-k:k));
+    const r=String.fromCharCode(base+y);
+    log.push(`${c}: (${x} ${d?'-':'+'} ${k}) mod 26 = ${y} -> ${r}`);
+    return r;
+  });
+  return [out,log];
+}
+
+function playfair(t,f,d){
+  const clean=s=>letters(s).replace(/J/g,'I');
+  need(clean(f.key),'Enter a key with English letters');
+  const sq=[...new Set(clean(f.key)+A.replace('J',''))];
+  let s=clean(t),pairs=[];
+  need(s,'Enter text with English letters');
+  if(d){
+    need(s.length%2==0,'Ciphertext length must be even');
+    pairs=s.match(/../g);
+  }else for(let i=0;i<s.length;i++){
+    const a=s[i];let b=s[i+1];
+    if(!b||a==b)b=a=='X'?'Q':'X';else i++;
+    pairs.push(a+b);
+  }
+  const step=d?4:1,log=['Matrix:',...[0,5,10,15,20].map(i=>sq.slice(i,i+5).join(' ')),''];
+  const out=pairs.map(p=>{
+    const [i,j]=[...p].map(c=>sq.indexOf(c));
+    let r=i/5|0,c=i%5,R=j/5|0,C=j%5,res,rule;
+    if(r==R){res=sq[r*5+(c+step)%5]+sq[R*5+(C+step)%5];rule='same row'}
+    else if(c==C){res=sq[(r+step)%5*5+c]+sq[(R+step)%5*5+C];rule='same column'}
+    else{res=sq[r*5+C]+sq[R*5+c];rule='rectangle'}
+    log.push(`${p} -> ${res} (${rule})`);
+    return res;
+  }).join('');
+  return [out,log];
+}
+
+function hill(t,f,d){
+  let m=f.key.trim().split(/[\s,]+/).map(Number);
+  need(m.length==4&&m.every(Number.isInteger),'Key must be 4 numbers, e.g. 3 3 2 5');
+  m=m.map(x=>mod(x));
+  const det=mod(m[0]*m[3]-m[1]*m[2]);
+  const inv=[...Array(26).keys()].find(x=>det*x%26==1);
+  need(inv!==undefined,'Matrix has no inverse mod 26');
+  const log=[`det = ${det}, det^-1 = ${inv}`];
+  if(d){m=[m[3],-m[1],-m[2],m[0]].map(x=>mod(x*inv));log.push(`K^-1 = [${m}]`)}
+  let s=letters(t);
+  need(s,'Enter text with English letters');
+  if(s.length%2){need(!d,'Ciphertext length must be even');s+='X'}
+  const out=s.match(/../g).map(p=>{
+    const [x,y]=[...p].map(c=>A.indexOf(c));
+    const u=mod(m[0]*x+m[1]*y),v=mod(m[2]*x+m[3]*y);
+    log.push(`${p} [${x},${y}] -> [${u},${v}] ${A[u]+A[v]}`);
+    return A[u]+A[v];
+  }).join('');
+  return [out,log];
+}
+
+function block(alg,size,rounds){return (t,f,d)=>{
+  need(window.CryptoJS,'Library not loaded, check your internet');
+  need(new TextEncoder().encode(f.key).length==size,`Key must be exactly ${size} characters`);
+  const C=CryptoJS,key=C.enc.Utf8.parse(f.key),opt={mode:C.mode.ECB,padding:C.pad.Pkcs7};
+  let out;
+  if(d){
+    try{out=C[alg].decrypt(t.trim(),key,opt).toString(C.enc.Utf8)}catch(e){out=''}
+    need(out,'Decryption failed: check the key and ciphertext');
+  }else out=C[alg].encrypt(t,key,opt).toString();
+  return [out,[`Block size: ${size==8?64:128} bits`,`Key: ${key} (hex)`,`Rounds: ${rounds}`,'Mode: ECB, Padding: PKCS7',d?'Base64 -> decrypt -> remove padding':`Plaintext hex: ${C.enc.Utf8.parse(t)}`,d?'':'Padding -> encrypt each block -> Base64']];
+}}
+
+const pow=(b,e,n)=>{let r=1n;for(b%=n;e;e>>=1n,b=b*b%n)if(e&1n)r=r*b%n;return r};
+const prime=n=>{if(n<2)return false;for(let i=2;i*i<=n;i++)if(n%i==0)return false;return true};
+function rsa(t,f,d){
+  const [p,q,e]=[f.p,f.q,f.e].map(Number);
+  need(p<=100000&&q<=100000&&prime(p)&&prime(q)&&p!=q,'p and q must be different primes (up to 100000)');
+  const n=BigInt(p*q),phi=BigInt((p-1)*(q-1)),E=BigInt(e);
+  need(n>255n,'Choose larger primes so n is greater than 255');
+  let [a,b,x,y]=[E,phi,1n,0n];
+  while(b){const k=a/b;[a,b]=[b,a-k*b];[x,y]=[y,x-k*y]}
+  need(E>1n&&E<phi&&a==1n,'e must be between 1 and phi and coprime with it');
+  const D=(x%phi+phi)%phi;
+  const log=[`n = p*q = ${n}`,`phi = (p-1)(q-1) = ${phi}`,`Public key (e,n) = (${E},${n})`,`d = e^-1 mod phi = ${D}`,''];
+  let out;
+  if(d){
+    need(/^\s*\d+(\s+\d+)*\s*$/.test(t),'Input must be numbers separated by spaces');
+    const bytes=t.trim().split(/\s+/).map(c=>{const m=pow(BigInt(c),D,n);need(m<256n,'Wrong key or ciphertext');log.push(`${c}^${D} mod ${n} = ${m}`);return Number(m)});
+    out=new TextDecoder().decode(new Uint8Array(bytes));
+  }else out=[...new TextEncoder().encode(t)].map(m=>{const c=pow(BigInt(m),E,n);log.push(`${m}^${E} mod ${n} = ${c}`);return c}).join(' ');
+  return [out,log];
+}
+
+function hash(t){
+  need(window.CryptoJS,'Library not loaded, check your internet');
+  const h=CryptoJS.SHA256(t).toString();
+  return [h,['Algorithm: SHA-256',`Input bytes: ${new TextEncoder().encode(t).length}`,'Output: 256 bits (64 hex)','One-way: no decryption',`Hash of input + "!": ${CryptoJS.SHA256(t+'!')}`]];
+}
+
+const algos=[
+ ['Caesar',caesar,'Each letter is shifted by a fixed number.',{key:['Shift','3']}],
+ ['Playfair',playfair,'Encrypts letter pairs using a 5x5 matrix. J is treated as I.',{key:['Keyword','MONARCHY']}],
+ ['Hill',hill,'Multiplies each letter pair by a 2x2 matrix mod 26.',{key:['Matrix (4 numbers by rows)','3 3 2 5']}],
+ ['DES',block('DES',8,16),'64-bit blocks with a 56-bit effective key. Considered weak today.',{key:['Key (8 characters)','secret12']}],
+ ['RSA',rsa,'Public key encrypts, private key decrypts. Small values are for demo only.',{p:['p','61'],q:['q','53'],e:['e','17']}],
+ ['AES',block('AES',16,10),'AES-128: 128-bit blocks and 10 rounds.',{key:['Key (16 characters)','mysecretkey12345']}],
+ ['Hashing',hash,'Fixed-length fingerprint that cannot be reversed.',{}]
+];
+const $=id=>document.getElementById(id);
+let cur;
+function show(i){
+  cur=algos[i];
+  const [name,fn,info,fields]=cur;
+  [...$('nav').children].forEach((b,j)=>b.className=i==j?'on':'');
+  $('name').textContent=name;$('info').textContent=info;
+  $('fields').innerHTML='<label>Text<textarea id="text" rows="3">HELLO WORLD</textarea></label>'+Object.entries(fields).map(([k,v])=>`<label>${v[0]}<input id="f_${k}" value="${v[1]}"></label>`).join('');
+  $('dec').hidden=$('use').hidden=fn==hash;
+  $('enc').textContent=fn==hash?'Calculate Hash':'Encrypt';
+  $('out').value=$('steps').textContent='';
+}
+function run(d){
+  const [,fn,,fields]=cur,f={};
+  for(const k in fields)f[k]=$('f_'+k).value;
+  try{
+    need($('text').value,'Enter text first');
+    const [out,log]=fn($('text').value,f,d);
+    $('out').value=out;$('steps').textContent=log.join('\n');
+  }catch(e){$('out').value='';$('steps').textContent=e.message}
+}
+algos.forEach((a,i)=>{const b=document.createElement('button');b.textContent=a[0];b.onclick=()=>show(i);$('nav').append(b)});
+$('enc').onclick=()=>run(false);
+$('dec').onclick=()=>run(true);
+$('use').onclick=()=>{$('text').value=$('out').value};
+show(0);
+</script>
+</body>
+</html>
